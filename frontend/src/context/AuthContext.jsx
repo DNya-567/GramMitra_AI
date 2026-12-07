@@ -1,24 +1,32 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from "react";
+import { supabase } from "../api/supabaseClient";
 
-// TODO: wire up Firebase phone-auth here once the Firebase project
-// is created. This context is what every page reads "who is logged
-// in" from -- no page should implement its own login check.
-const AuthContext = createContext(null)
+const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null) // { uid, phoneNumber, token }
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const login = async (phoneNumber) => {
-    // TODO: trigger Firebase OTP flow
-  }
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setLoading(false);
+    });
 
-  const logout = () => setUser(null)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+      setSession(s);
+      setLoading(false);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const logout = () => supabase.auth.signOut();
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ session, user: session?.user ?? null, loading, logout }}>
       {children}
     </AuthContext.Provider>
-  )
+  );
 }
 
-export const useAuth = () => useContext(AuthContext)
+export const useAuth = () => useContext(AuthContext);

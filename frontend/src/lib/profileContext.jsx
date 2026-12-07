@@ -7,53 +7,56 @@ const PROFILE_CACHE_TIMEOUT = 5 * 60 * 1000; // 5 minutes
 
 export const ProfileContext = createContext(null);
 
+function readCache() {
+  try {
+    const cached = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!cached) return null;
+    const parsed = JSON.parse(cached);
+    if (Date.now() - parsed.timestamp >= PROFILE_CACHE_TIMEOUT) return null;
+    return parsed;
+  } catch (e) {
+    console.warn('Failed to load profile from cache:', e);
+    return null;
+  }
+}
+
+function clearCache() {
+  try {
+    localStorage.removeItem(PROFILE_STORAGE_KEY);
+  } catch (e) {
+    console.warn('Failed to clear profile cache:', e);
+  }
+}
+
 export function ProfileProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Load profile from localStorage on init
-  useEffect(() => {
-    try {
-      const cached = localStorage.getItem(PROFILE_STORAGE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        // Check if cache is still valid
-        if (Date.now() - parsed.timestamp < PROFILE_CACHE_TIMEOUT) {
-          setProfile(parsed.data);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to load profile from cache:', e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Fetch profile from API - only if we have a session
-  const fetchProfile = async () => {
+  // Fetch profile from the API.
+  // Pass an access token when you already have one (e.g. from the auth
+  // listener). Otherwise the current session is looked up.
+  const fetchProfile = async (accessToken, userId) => {
     try {
       setLoading(true);
       setError(null);
 
-      const session = await getUserSession();
-      if (!session) {
-        // No session, set loading to false and return
-        setLoading(false);
-        return null;
+      let token = accessToken;
+      let uid = userId;
+
+      if (!token) {
+        const session = await getUserSession();
+        if (!session) return null; // not logged in
+        token = session.access_token;
+        uid = session.user?.id;
       }
 
       const response = await fetch('/api/v1/profile', {
-        headers: {
-          Authorization: `Bearer ${session.access_token}`
-        }
+        headers: { Authorization: `Bearer ${token}` },
       });
 
       if (!response.ok) {
-        // If we get a 401 or 403, maybe session invalid
         if (response.status === 401 || response.status === 403) {
-          // Clear session? We'll let the auth listener handle logout?
-          // For now, just set error
           throw new Error('Unauthorized');
         }
         throw new Error(`Failed to fetch profile: ${response.status}`);
@@ -61,12 +64,15 @@ export function ProfileProvider({ children }) {
 
       const profileData = await response.json();
 
-      // Cache the profile
-      const cached = {
-        data: profileData,
-        timestamp: Date.now()
-      };
-      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(cached));
+      // Cache the profile together with the user it belongs to
+      try {
+        localStorage.setItem(
+          PROFILE_STORAGE_KEY,
+          JSON.stringify({ data: profileData, userId: uid || null, timestamp: Date.now() })
+        );
+      } catch (e) {
+        console.warn('Failed to cache profile:', e);
+      }
 
       setProfile(profileData);
       return profileData;
@@ -79,53 +85,57 @@ export function ProfileProvider({ children }) {
     }
   };
 
-  // Refresh profile in background
+  // Refresh profile in the background (never throws)
   const refreshProfile = async () => {
     try {
       await fetchProfile();
     } catch (err) {
-      // Silently fail for background refresh
       console.warn('Background profile refresh failed:', err);
     }
   };
 
-  // Initialize: load from cache, then set up auth state listener
   useEffect(() => {
-    // Load profile from cache on init
-    try {
-      const cached = localStorage.getItem(PROFILE_STORAGE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        // Check if cache is still valid
-        if (Date.now() - parsed.timestamp < PROFILE_CACHE_TIMEOUT) {
-          setProfile(parsed.data);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to load profile from cache:', e);
-    } finally {
-      setLoading(false);
-    }
+    // Show cached profile immediately while the real one loads
+    const cached = readCache();
+    if (cached) setProfile(cached.data);
+    setLoading(false);
 
-    // Set up auth state change listener to re-fetch profile on login/logout
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        if (session) {
-          // User logged in or session created - fetch profile
-          await fetchProfile();
-        } else {
-          // User logged out or session cleared - clear profile and cache
-          setProfile(null);
-          setError(null);
-          localStorage.removeItem(PROFILE_STORAGE_KEY);
-        }
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!session) {
+        // Logged out or no session
+        setProfile(null);
+        setError(null);
+        clearCache();
+        setLoading(false);
+        return;
       }
-    );
 
-    // Clean up subscription on unmount
+      // Drop a cached profile that belongs to a different user
+      const currentCache = readCache();
+      if (currentCache && currentCache.userId && currentCache.userId !== session.user?.id) {
+        setProfile(null);
+        clearCache();
+      }
+
+      // Only fetch on login / app start. Token refreshes and tab refocus
+      // do not need a new profile request.
+      if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+        const token = session.access_token;
+        const uid = session.user?.id;
+        // Defer so we never call Supabase from inside its own callback,
+        // and catch so a profile failure can never break the login.
+        setTimeout(() => {
+          fetchProfile(token, uid).catch(() => {});
+        }, 0);
+      }
+    });
+
     return () => {
       subscription.unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const value = {
@@ -133,14 +143,10 @@ export function ProfileProvider({ children }) {
     loading,
     error,
     refetch: fetchProfile,
-    refresh: refreshProfile
+    refresh: refreshProfile,
   };
 
-  return (
-    <ProfileContext.Provider value={value}>
-      {children}
-    </ProfileContext.Provider>
-  );
+  return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }
 
 export const useProfile = () => {

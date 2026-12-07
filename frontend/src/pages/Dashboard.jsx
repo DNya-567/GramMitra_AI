@@ -1,6 +1,17 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { Activity, Thermometer, Sparkles, MessageSquare, AlertTriangle, DollarSign, Building } from "lucide-react";
+import {
+  Activity,
+  Thermometer,
+  Sparkles,
+  MessageSquare,
+  AlertTriangle,
+  DollarSign,
+  Building,
+  MapPin,
+  ChevronRight,
+  Lightbulb,
+} from "lucide-react";
 import useFarmLocation from "../utils/useFarmLocation";
 import { cacheWeatherData, getCachedWeatherData, generateWeatherCacheKey, formatTimeAgo } from "../lib/location.js";
 import { getUserSession } from "../lib/userSession";
@@ -8,14 +19,63 @@ import { useProfile } from "../lib/profileContext.jsx";
 import { getPlaceLabel } from "../lib/place";
 
 const FEATURES = [
-  { title: "Crop Recommendation", desc: "Get a crop suggestion based on your soil and rainfall.", path: "/crop", color: "#33633c", icon: Activity },
-  { title: "Weather Advisory", desc: "See how the forecast should change your plans.", path: "/weather", color: "#4a7c96", icon: Thermometer },
-  { title: "Fertilizer Suggestion", desc: "Find the right fertilizer for your crop and soil.", path: "/fertilizer", color: "#d9a441", icon: Sparkles },
-  { title: "Ask GramMitra", desc: "Chat in your own language about schemes or crops.", path: "/chatbot", color: "#33633c", icon: MessageSquare },
-  { title: "Report a Problem", desc: "Route electricity, water, or crop issues to the right office.", path: "/complaint", color: "#b15e3b", icon: AlertTriangle },
-  { title: "Market Prices", desc: "Check today's mandi prices near you.", path: "/prices", color: "#4a7c96", icon: DollarSign },
-  { title: "Scheme Guidance", desc: "Check eligibility for PM-KISAN, PMFBY, and more.", path: "/schemes", color: "#d9a441", icon: Building },
+  {
+    title: "Crop Recommendation",
+    desc: "Get a crop suggestion based on your soil and rainfall.",
+    path: "/crop",
+    color: "var(--color-primary)",
+    icon: Activity
+  },
+  {
+    title: "Weather Advisory",
+    desc: "See how the forecast should change your plans.",
+    path: "/weather",
+    color: "var(--color-sky)",
+    icon: Thermometer
+  },
+  {
+    title: "Fertilizer Suggestion",
+    desc: "Find the right fertilizer for your crop and soil.",
+    path: "/fertilizer",
+    color: "var(--color-accent)",
+    icon: Sparkles
+  },
+  {
+    title: "Ask GramMitra",
+    desc: "Chat in your own language about schemes or crops.",
+    path: "/chatbot",
+    color: "var(--color-primary)",
+    icon: MessageSquare
+  },
+  {
+    title: "Report a Problem",
+    desc: "Route electricity, water, or crop issues to the right office.",
+    path: "/complaint",
+    color: "var(--color-clay)",
+    icon: AlertTriangle
+  },
+  {
+    title: "Market Prices",
+    desc: "Check today's mandi prices near you.",
+    path: "/prices",
+    color: "var(--color-sky)",
+    icon: DollarSign
+  },
+  {
+    title: "Scheme Guidance",
+    desc: "Check eligibility for PM-KISAN, PMFBY, and more.",
+    path: "/schemes",
+    color: "var(--color-accent)",
+    icon: Building
+  }
 ];
+
+function getGreeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -23,17 +83,10 @@ export default function Dashboard() {
   const [weatherData, setWeatherData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState(null);
   const isMountedRef = useRef(false);
 
   // Location hook
-  const {
-    location: locData,
-    loading: locLoading,
-    error: locError,
-    getCurrentPosition
-  } = useFarmLocation();
+  const { location: locData } = useFarmLocation();
 
   // Profile context
   const { profile, loading: profileCtxLoading, error: profileCtxError, refetch: refreshProfile } = useProfile();
@@ -41,9 +94,10 @@ export default function Dashboard() {
   // Extract first name from email or profile
   useEffect(() => {
     if (profile) {
-      // Try to get first name from profile first
-      const nameFromProfile = profile.first_name || profile.name ||
-        (profile.email ? profile.email.split('@')[0] : null) ||
+      const nameFromProfile =
+        profile.first_name ||
+        profile.name ||
+        (profile.email ? profile.email.split("@")[0] : null) ||
         "Friend";
       const formattedName = nameFromProfile.charAt(0).toUpperCase() + nameFromProfile.slice(1);
       setFirstName(formattedName);
@@ -55,10 +109,9 @@ export default function Dashboard() {
     isMountedRef.current = true;
 
     const loadWeatherData = async () => {
-      // Get session token
       const session = await getUserSession();
       if (!session) {
-        if (isMountedRef.current) setError('No active session');
+        if (isMountedRef.current) setError("No active session");
         return;
       }
       const token = session.access_token;
@@ -92,28 +145,22 @@ export default function Dashboard() {
         region = "Delhi";
       }
 
-      // Create abort controller for this request
       const controller = new AbortController();
-      // Set timeout to abort after 15 seconds
       const timeoutId = setTimeout(() => {
         controller.abort();
       }, 15000);
 
       try {
-        // Fetch weather data with abort signal
         await fetchWeatherData({ lat, lon, region, token, signal: controller.signal });
       } catch (err) {
-        // If the request was aborted, do not set error or update state
-        if (err.name !== 'AbortError') {
+        if (err.name !== "AbortError") {
           if (isMountedRef.current) {
             console.error("Failed to load weather data:", err);
             setError(`Failed to load weather: ${err.message}`);
           }
         }
       } finally {
-        // Clear the timeout
         clearTimeout(timeoutId);
-        // Set loading to false in finally block for current run
         if (isMountedRef.current) setLoading(false);
       }
     };
@@ -129,53 +176,48 @@ export default function Dashboard() {
       setLoading(true);
       setError(null);
 
-      // Build URL with optional parameters
-      let url = '/api/v1/weather/weather-advisory';
+      let url = "/api/v1/weather/weather-advisory";
       const params = new URLSearchParams();
 
       if (lat !== undefined && lon !== undefined) {
-        params.append('lat', lat);
-        params.append('lon', lon);
+        params.append("lat", lat);
+        params.append("lon", lon);
       } else if (region) {
-        params.append('region', region);
+        params.append("region", region);
       }
 
       if (params.toString()) {
-        url += '?' + params.toString();
+        url += "?" + params.toString();
       }
 
-      // Generate cache key for this request
       const cacheKey = generateWeatherCacheKey({
         latitude: lat,
         longitude: lon,
-        location: region
+        location: region,
       });
 
-      // Try to get cached data first (for instant display)
-      const cachedItem = getCachedWeatherData(cacheKey, 30); // Cache for 30 minutes
+      // Show cached data immediately if we have it
+      const cachedItem = getCachedWeatherData(cacheKey, 30);
 
       if (cachedItem) {
-        // Show cached data immediately
         if (isMountedRef.current) {
           setWeatherData({
             ...cachedItem.data,
             _isCached: true,
-            _cacheTimestamp: cachedItem.timestamp
+            _cacheTimestamp: cachedItem.timestamp,
           });
         }
       }
 
-      // Fetch fresh data
       const response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
-        signal: signal
+        signal: signal,
       });
 
       if (!response.ok) {
-        // Try to get error details from response
         let errorMessage = `Weather API error: ${response.status}`;
         try {
           const errorData = await response.json();
@@ -183,51 +225,44 @@ export default function Dashboard() {
             errorMessage = errorData.detail;
           }
         } catch (e) {
-          // If we can't parse JSON, use the status text
           errorMessage = `${response.status} ${response.statusText}`;
         }
 
-        // If we have cached data, use it with a warning instead of throwing error
         if (cachedItem) {
           if (isMountedRef.current) {
             setWeatherData(cachedItem.data);
-            setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp)/60000)} ago)`);
+            setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp) / 60000)} ago)`);
           }
-          return; // Exit early since we're showing cached data
+          return;
         }
 
         if (isMountedRef.current) throw new Error(errorMessage);
       }
 
       const weatherDataJson = await response.json();
-      // Cache the successful response
       cacheWeatherData(cacheKey, weatherDataJson);
 
       if (isMountedRef.current) {
         setWeatherData(weatherDataJson);
-        // Clear error if we were showing cached data warning
-        if (error && error.includes('Using cached data')) {
+        if (error && error.includes("Using cached data")) {
           setError(null);
         }
       }
     } catch (err) {
       if (isMountedRef.current) {
-        // If the request was aborted, do not set error or update state
-        if (err.name === 'AbortError') {
-          // Request was aborted, ignore
+        if (err.name === "AbortError") {
           return;
         }
-        // If we have cached data, use it with a warning
         const cacheKey = generateWeatherCacheKey({
           latitude: lat,
           longitude: lon,
-          location: region
+          location: region,
         });
-        const cachedItem = getCachedWeatherData(cacheKey, 30); // Cache for 30 minutes
+        const cachedItem = getCachedWeatherData(cacheKey, 30);
 
         if (cachedItem) {
           setWeatherData(cachedItem.data);
-          setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp)/60000)} ago)`);
+          setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp) / 60000)} ago)`);
         } else {
           console.error("Failed to fetch weather data:", err);
           setError(`Failed to load weather data: ${err.message}`);
@@ -238,174 +273,127 @@ export default function Dashboard() {
     }
   }, [profile, locData]);
 
-  // Handle profile loading states from context
-  useEffect(() => {
-    setProfileLoading(profileCtxLoading);
-    setProfileError(profileCtxError);
-  }, [profileCtxLoading, profileCtxError]);
-
-  if (profileLoading && !profile) return (
-    <div className="page-container">
-      {/* Greeting Card */}
-      <div className="greeting-card">
-        <div className="greeting-text">
-          Good morning, Friend! 👋
-        </div>
-        <div className="location-weather">
-          Loading profile...
-        </div>
-      </div>
-
-      <h2 className="dashboard-title">What do you need today?</h2>
-      <p className="dashboard-description">Pick a service below to get started.</p>
-
-      <div className="dashboard-grid">
-        {FEATURES.map((f) => (
-          <button
-            key={f.path}
-            onClick={() => navigate(f.path)}
-            className={`dashboard-tile ${`border-left-${f.color.replace('#', '')}`}`}
-          >
-            <div className="feature-icon-badge" style={{ backgroundColor: f.color }}>
-              <f.icon className="feature-icon" size={20} color="#fff" />
-            </div>
-            <div>
-              <h3 className="feature-title">{f.title}</h3>
-              <p className="feature-desc">{f.desc}</p>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* Tip of the Day Card */}
-      <div className="tip-card">
-        <div className="tip-card-label">TIP OF THE DAY</div>
-        <p className="tip-card-text">For better crop yield, ensure proper soil preparation by tilling to a depth of 6-8 inches and adding organic compost before planting.</p>
-      </div>
-    </div>
-  );
-
-  if (profileError && !profile) return (
-    <div className="page-container">
-      {/* Greeting Card */}
-      <div className="greeting-card">
-        <div className="greeting-text">
-          Good morning, Friend! 👋
-        </div>
-        <div className="location-weather">
-          Error loading profile
-        </div>
-      </div>
-
-      <h2 className="dashboard-title">What do you need today?</h2>
-      <p className="dashboard-description">Pick a service below to get started.</p>
-
-      <div className="dashboard-grid">
-        {FEATURES.map((f) => (
-          <button
-            key={f.path}
-            onClick={() => navigate(f.path)}
-            className={`dashboard-tile ${`border-left-${f.color.replace('#', '')}`}`}
-          >
-            <div className="feature-icon-badge" style={{ backgroundColor: f.color }}>
-              <f.icon className="feature-icon" size={20} color="#fff" />
-            </div>
-            <div>
-              <h3 className="feature-title">{f.title}</h3>
-              <p className="feature-desc">{f.desc}</p>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* Tip of the Day Card */}
-      <div className="tip-card">
-        <div className="tip-card-label">TIP OF THE DAY</div>
-        <p className="tip-card-text">For better crop yield, ensure proper soil preparation by tilling to a depth of 6-8 inches and adding organic compost before planting.</p>
-      </div>
-
-      {/* Retry button for profile loading errors */}
-      <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
-        <button
-          className="btn-primary"
-          onClick={() => {
-            setProfileLoading(true);
-            refreshProfile().catch(() => {
-              setProfileError('Failed to refresh profile. Please try again.');
-              setProfileLoading(false);
-            });
-          }}
-        >
-          Try Again
-        </button>
-      </div>
-    </div>
-  );
+  // ----- Derived display state -----
+  const profilePending = profileCtxLoading && !profile;
+  const profileFailed = !profilePending && !!profileCtxError && !profile;
+  const temp = weatherData?.current?.temperature;
+  const hasTemp = temp !== null && temp !== undefined;
+  const weatherPending = !weatherData && !error;
 
   return (
     <div className="page-container">
-      {/* Greeting Card */}
-      <div className="greeting-card">
-        <div className="greeting-text">
-          Good morning, {firstName}! 👋
-        </div>
-        <div className="location-weather">
-          {profile ? (
-            <>
-              <span>{getPlaceLabel(profile)}</span><br />
-              {weatherData ? (
+      <div className="dashboard-wrap">
+        {/* Greeting + weather */}
+        <div className="greeting-card">
+          <div className="greeting-main">
+            <div className="greeting-text">
+              <span>
+                {getGreeting()}, {firstName}!
+              </span>
+              <span className="wave" aria-hidden="true">👋</span>
+            </div>
+
+            <div className="greeting-place">
+              {profile ? (
                 <>
-                  {weatherData.current && weatherData.current.temperature !== null && (
-                    <>
-                      {Math.round(weatherData.current.temperature)}°C ·
-                      {weatherData.current.condition || "Partly cloudy"}
-                    </>
-                  )}
-                  {!weatherData.current || weatherData.current.temperature === null ? (
-                    <span>Weather data unavailable</span>
-                  ) : null}
-                  {/* Show cache status */}
-                  {weatherData._isCached && (
-                    <p style={{ fontSize: '0.75rem', color: 'var(--color-ink-soft)' }}>
-                      Updated {formatTimeAgo((Date.now() - (weatherData._cacheTimestamp || Date.now())) / 60000)} ago
-                    </p>
-                  )}
+                  <MapPin size={15} aria-hidden="true" />
+                  <span>{getPlaceLabel(profile)}</span>
+                </>
+              ) : profileFailed ? (
+                <>
+                  <span className="status-error">Couldn’t load your profile.</span>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    onClick={() => {
+                      refreshProfile().catch(() => {});
+                    }}
+                  >
+                    Try again
+                  </button>
                 </>
               ) : (
-                <span>Loading weather...</span>
+                <span className="status-muted">Loading profile…</span>
               )}
-            </>
-          ) : (
-            <span>Loading profile...</span>
+            </div>
+          </div>
+
+          {profile && (
+            <div className="location-weather">
+              <div className="weather-chip" aria-busy={weatherPending}>
+                {weatherData ? (
+                  hasTemp ? (
+                    <>
+                      <span className="weather-temp">{Math.round(temp)}°C</span>
+                      <span className="weather-cond">{weatherData.current.condition || "Partly cloudy"}</span>
+                      {weatherData._isCached && (
+                        <span className="weather-updated">
+                          Updated {formatTimeAgo((Date.now() - (weatherData._cacheTimestamp || Date.now())) / 60000)} ago
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="status-muted">Weather data unavailable</span>
+                  )
+                ) : weatherPending ? (
+                  <>
+                    <span className="skeleton skeleton-temp" />
+                    <span className="skeleton skeleton-cond" />
+                  </>
+                ) : (
+                  <span className="status-muted">Weather data unavailable</span>
+                )}
+              </div>
+            </div>
           )}
         </div>
-      </div>
 
-      <h2 className="dashboard-title">What do you need today?</h2>
-      <p className="dashboard-description">Pick a service below to get started.</p>
+        <h2 className="dashboard-title">What do you need today?</h2>
+        <p className="dashboard-description">Pick a service below to get started.</p>
 
-      <div className="dashboard-grid">
-        {FEATURES.map((f) => (
-          <button
-            key={f.path}
-            onClick={() => navigate(f.path)}
-            className={`dashboard-tile ${`border-left-${f.color.replace('#', '')}`}`}
-          >
-            <div className="feature-icon-badge" style={{ backgroundColor: f.color }}>
-              <f.icon className="feature-icon" size={20} color="#fff" />
-            </div>
-            <div>
-              <h3 className="feature-title">{f.title}</h3>
-              <p className="feature-desc">{f.desc}</p>
-            </div>
-          </button>
-        ))}
-      </div>
+        <div className="dashboard-grid">
+          {FEATURES.map((f, i) => (
+            <button
+              key={f.path}
+              type="button"
+              onClick={() => navigate(f.path)}
+              className="dashboard-tile"
+              style={{ "--i": i, "--tile-color": f.color }}
+            >
+              <span className="tile-top">
+                <span className="feature-icon-badge" style={{ backgroundColor: f.color }}>
+                 <f.icon
+                   size={22}
+                   color={
+                     f.color === "var(--color-accent)"
+                       ? "var(--color-ink)"
+                       : "#fff"
+                   }
+                   aria-hidden="true"
+                 />
+                </span>
+                <ChevronRight className="tile-chevron" size={18} aria-hidden="true" />
+              </span>
+              <span className="tile-body">
+                <span className="feature-title">{f.title}</span>
+                <span className="feature-desc">{f.desc}</span>
+              </span>
+            </button>
+          ))}
+        </div>
 
-      {/* Tip of the Day Card */}
-      <div className="tip-card">
-        <div className="tip-card-label">TIP OF THE DAY</div>
-        <p className="tip-card-text">For better crop yield, ensure proper soil preparation by tilling to a depth of 6-8 inches and adding organic compost before planting.</p>
+        {/* Tip of the day */}
+        <div className="tip-card">
+          <span className="tip-icon" aria-hidden="true">
+            <Lightbulb size={20} />
+          </span>
+          <div>
+            <div className="tip-card-label">Tip of the day</div>
+            <p className="tip-card-text">
+              For better crop yield, ensure proper soil preparation by tilling to a depth of 6-8 inches and adding organic compost before planting.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

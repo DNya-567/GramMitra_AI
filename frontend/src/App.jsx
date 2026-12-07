@@ -14,7 +14,7 @@ import Profile from "./pages/Profile.jsx";
 import AppLayout from "./components/AppLayout.jsx";
 import { ProfileProvider } from './lib/profileContext';
 import { initUserSession } from './lib/userSession';
-
+import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 // Initialize user session caching
 initUserSession();
 
@@ -52,30 +52,37 @@ class ErrorBoundary extends React.Component {
     return this.props.children;
   }
 }
-
+function RequireAuth({ children }) {
+  const { session, loading } = useAuth();
+  if (loading) return null;
+  if (!session) return <Navigate to="/login" replace />;
+  return children;
+}
 export default function App() {
   return (
     <BrowserRouter>
       <ErrorBoundary>
-        <ProfileProvider>
-          <Routes>
-            <Route path="/" element={<Navigate to="/login" replace />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route element={<AppLayout />}>
-              <Route index element={<Navigate to="/dashboard" replace />} />
-              <Route path="dashboard" element={<Dashboard />} />
-              <Route path="crop" element={<CropRecommend />} />
-              <Route path="weather" element={<WeatherAdvisory />} />
-              <Route path="fertilizer" element={<FertilizerSuggest />} />
-              <Route path="chatbot" element={<Chatbot />} />
-              <Route path="complaint" element={<ComplaintForm />} />
-              <Route path="prices" element={<MarketPrices />} />
-              <Route path="schemes" element={<SchemeGuidance />} />
-              <Route path="profile" element={<Profile />} />
-            </Route>
-          </Routes>
-        </ProfileProvider>
+        <AuthProvider>
+          <ProfileProvider>
+            <Routes>
+              <Route path="/" element={<Navigate to="/login" replace />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route path="dashboard" element={<Dashboard />} />
+                <Route path="crop" element={<CropRecommend />} />
+                <Route path="weather" element={<WeatherAdvisory />} />
+                <Route path="fertilizer" element={<FertilizerSuggest />} />
+                <Route path="chatbot" element={<Chatbot />} />
+                <Route path="complaint" element={<ComplaintForm />} />
+                <Route path="prices" element={<MarketPrices />} />
+                <Route path="schemes" element={<SchemeGuidance />} />
+                <Route path="profile" element={<Profile />} />
+              </Route>
+            </Routes>
+          </ProfileProvider>
+        </AuthProvider>
       </ErrorBoundary>
     </BrowserRouter>
   );

@@ -1,20 +1,62 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { supabase } from '../api/supabaseClient';
+import {
+  MapPin,
+  RefreshCw,
+  Droplets,
+  Sprout,
+  Clock,
+  Info,
+  ChevronDown,
+  CloudOff,
+} from 'lucide-react';
 import useFarmLocation from '../utils/useFarmLocation';
 import { cacheWeatherData, getCachedWeatherData, generateWeatherCacheKey, formatTimeAgo } from '../lib/location.js';
 import { getUserSession } from '../lib/userSession';
 import { useProfile } from '../lib/profileContext.jsx';
 import { getPlaceLabel } from '../lib/place';
 
+const SOURCE_LABELS = {
+  indian_api_imd: 'Indian Meteorological Department',
+  open_meteo: 'Open-Meteo',
+};
+
+// Shared page shell so every state (loading, error, data) lines up
+function Shell({ children }) {
+  return (
+    <div className="page-container">
+      <div className="wx-wrap">{children}</div>
+    </div>
+  );
+}
+
+function LoadingState() {
+  return (
+    <Shell>
+      <div className="wx-header">
+        <div>
+          <h1>Weather advisory</h1>
+        </div>
+      </div>
+      <div aria-busy="true">
+        <span className="wx-sr">Loading weather advisory…</span>
+        <div className="wx-top">
+          <div className="skeleton wx-skel-card" />
+          <div className="skeleton wx-skel-card" />
+        </div>
+        <div className="skeleton wx-skel-table" />
+      </div>
+    </Shell>
+  );
+}
+
+const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(Number(v));
+
 export default function WeatherAdvisory() {
-  const navigate = useNavigate();
   const [weatherData, setWeatherData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState(false);
   const [refreshCounter, setRefreshCounter] = useState(0);
+  const [showDetails, setShowDetails] = useState(false);
   const isMountedRef = useRef(false);
 
   // Location hook
@@ -23,13 +65,12 @@ export default function WeatherAdvisory() {
     loading: locLoading,
     error: locError,
     getCurrentPosition,
-    checkPermission,
     saveLocation,
-    loadLocationFromProfile
+    loadLocationFromProfile,
   } = useFarmLocation();
 
   // Profile context
-  const { profile, loading: profileCtxLoading, error: profileCtxError } = useProfile();
+  const { profile, loading: profileLoading, error: profileError } = useProfile();
 
   // Is mounted ref for cleanup
   useEffect(() => {
@@ -52,8 +93,7 @@ export default function WeatherAdvisory() {
 
   // Helper function to construct display name from location object
   const getDisplayName = (loc) => {
-    if (!loc) return 'Your Location';
-    // Construct from village, district, state
+    if (!loc) return 'Your location';
     const parts = [loc.village, loc.district, loc.state].filter(Boolean);
     if (parts.length > 0) {
       return parts.join(', ');
@@ -61,7 +101,7 @@ export default function WeatherAdvisory() {
     if (typeof loc.location === 'string' && loc.location.trim() !== '') {
       return loc.location;
     }
-    return 'Your Location';
+    return 'Your location';
   };
 
   // Load location from profile when component mounts
@@ -69,16 +109,9 @@ export default function WeatherAdvisory() {
     loadLocationFromProfile();
   }, []);
 
-  // Handle profile loading states from context
-  useEffect(() => {
-    setProfileLoading(profileCtxLoading);
-    setProfileError(profileCtxError);
-  }, [profileCtxLoading, profileCtxError]);
-
   // Fetch weather data when we have location data (from profile or location hook)
   useEffect(() => {
     const loadWeatherData = async () => {
-      // Get session token
       const session = await getUserSession();
       if (!session) {
         if (isMountedRef.current) setError('No active session');
@@ -112,31 +145,25 @@ export default function WeatherAdvisory() {
 
       // Final fallback
       if ((lat === undefined || lon === undefined) && !region) {
-        region = "Delhi";
+        region = 'Delhi';
       }
 
-      // Create abort controller for this request
       const controller = new AbortController();
-      // Set timeout to abort after 15 seconds
       const timeoutId = setTimeout(() => {
         controller.abort();
       }, 15000);
 
       try {
-        // Fetch weather data with abort signal
         await fetchWeatherData({ lat, lon, region, token, signal: controller.signal });
       } catch (err) {
-        // If the request was aborted, do not set error or update state
         if (err.name !== 'AbortError') {
           if (isMountedRef.current) {
-            console.error("Failed to load weather data:", err);
+            console.error('Failed to load weather data:', err);
             setError(`Failed to load weather: ${err.message}`);
           }
         }
       } finally {
-        // Clear the timeout
         clearTimeout(timeoutId);
-        // Set loading to false in finally block for current run
         if (isMountedRef.current) setLoading(false);
       }
     };
@@ -149,7 +176,6 @@ export default function WeatherAdvisory() {
       setLoading(true);
       setError(null);
 
-      // Build URL with optional parameters
       let url = '/api/v1/weather/weather-advisory';
       const params = new URLSearchParams();
 
@@ -165,38 +191,34 @@ export default function WeatherAdvisory() {
         url += '?' + params.toString();
       }
 
-      // Generate cache key for this request
       const cacheKey = generateWeatherCacheKey({
         latitude: lat,
         longitude: lon,
-        location: region
+        location: region,
       });
 
-      // Try to get cached data first (for instant display)
-      const cachedItem = getCachedWeatherData(cacheKey, 30); // Cache for 30 minutes
+      // Show cached data immediately if we have it
+      const cachedItem = getCachedWeatherData(cacheKey, 30);
 
       if (cachedItem) {
-        // Show cached data immediately
         if (isMountedRef.current) {
           setWeatherData({
             ...cachedItem.data,
             _isCached: true,
-            _cacheTimestamp: cachedItem.timestamp
+            _cacheTimestamp: cachedItem.timestamp,
           });
         }
       }
 
-      // Fetch fresh data
       const response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json"
+          'Content-Type': 'application/json',
         },
-        signal: signal
+        signal: signal,
       });
 
       if (!response.ok) {
-        // Try to get error details from response
         let errorMessage = `Weather API error: ${response.status}`;
         try {
           const errorData = await response.json();
@@ -204,51 +226,44 @@ export default function WeatherAdvisory() {
             errorMessage = errorData.detail;
           }
         } catch (e) {
-          // If we can't parse JSON, use the status text
           errorMessage = `${response.status} ${response.statusText}`;
         }
 
-        // If we have cached data, use it with a warning instead of throwing error
         if (cachedItem) {
           if (isMountedRef.current) {
             setWeatherData(cachedItem.data);
-            setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp)/60000)} ago)`);
+            setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp) / 60000)} ago)`);
           }
-          return; // Exit early since we're showing cached data
+          return;
         }
 
         if (isMountedRef.current) throw new Error(errorMessage);
       }
 
       const data = await response.json();
-      // Cache the successful response
       cacheWeatherData(cacheKey, data);
 
       if (isMountedRef.current) {
         setWeatherData(data);
-        // Clear error if we were showing cached data warning
         if (error && error.includes('Using cached data')) {
           setError(null);
         }
       }
     } catch (err) {
       if (isMountedRef.current) {
-        // If the request was aborted, do not set error or update state
         if (err.name === 'AbortError') {
-          // Request was aborted, ignore
           return;
         }
-        // If we have cached data, use it with a warning
         const cacheKey = generateWeatherCacheKey({
           latitude: lat,
           longitude: lon,
-          location: region
+          location: region,
         });
-        const cachedItem = getCachedWeatherData(cacheKey, 30); // Cache for 30 minutes
+        const cachedItem = getCachedWeatherData(cacheKey, 30);
 
         if (cachedItem) {
           setWeatherData(cachedItem.data);
-          setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp)/60000)} ago)`);
+          setError(`Using cached data (${formatTimeAgo((Date.now() - cachedItem.timestamp) / 60000)} ago)`);
         } else {
           setError(err.message);
         }
@@ -262,245 +277,313 @@ export default function WeatherAdvisory() {
     setRefreshCounter((prev) => prev + 1);
   };
 
-  if (profileLoading && !profile) return (
-    <div className="centered-container">
-      <p>Loading weather advisory...</p>
-    </div>
-  );
+  // ----- Page states -----
+  if (profileLoading && !profile) return <LoadingState />;
 
-  if (profileError && !profile) return (
-    <div className="centered-container">
-      <p className="error-text">Error loading profile data</p>
-      <button className="btn-primary" onClick={() => window.location.reload()}>
-        Try Again
-      </button>
-    </div>
-  );
+  if (profileError && !profile) {
+    return (
+      <Shell>
+        <div className="wx-card wx-message" style={{ '--card-color': 'var(--color-clay)' }}>
+          <CloudOff size={28} aria-hidden="true" />
+          <h2>Couldn’t load your profile</h2>
+          <p>We need your profile to find your farm location.</p>
+          <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
+            Try again
+          </button>
+        </div>
+      </Shell>
+    );
+  }
 
-  if (loading) return (
-    <div className="centered-container">
-      <p>Loading weather advisory...</p>
-    </div>
-  );
+  // Only block the page while loading if there is nothing to show yet
+  if (loading && !weatherData) return <LoadingState />;
 
-  if (error) return (
-    <div className="centered-container">
-      <p className="error-text">Error: {error}</p>
-      <button className="btn-primary" onClick={handleRefresh}>
-        Try Again
-      </button>
-    </div>
-  );
+  const isCachedNotice = !!error && error.includes('Using cached data');
 
-  {/* Show cache status when using cached data due to request failure */}
-  {error && error.includes('Using cached data') && (
-    <p style={{ textAlign: 'right', fontSize: '0.75rem', color: 'var(--color-ink-soft)' }}>
-      {error}
-    </p>
-  )}
+  if (error && !isCachedNotice) {
+    return (
+      <Shell>
+        <div className="wx-card wx-message" style={{ '--card-color': 'var(--color-clay)' }}>
+          <CloudOff size={28} aria-hidden="true" />
+          <h2>Couldn’t load the weather</h2>
+          <p>{error}</p>
+          <button type="button" className="btn-primary" onClick={handleRefresh}>
+            Try again
+          </button>
+        </div>
+      </Shell>
+    );
+  }
 
   // If no location is saved, show location setup UI
   if (!location || (location.latitude === undefined && location.longitude === undefined && !location.location)) {
     return (
-      <div className="centered-container">
-        <div className="dashboard-tile" style={{ borderLeftColor: 'var(--color-accent)' }}>
+      <Shell>
+        <div className="wx-card wx-setup" style={{ '--card-color': 'var(--color-accent)' }}>
+          <span className="wx-setup-icon" aria-hidden="true">
+            <MapPin size={24} />
+          </span>
           <h2>Set your farm location</h2>
-          <p>Get accurate weather advisories for your specific location</p>
+          <p>Get weather advisories for your exact location.</p>
 
-          {/* Location input methods */}
-          <div style={{ margin: '1.5rem 0' }}>
-            <button
-              className="btn-primary"
-              onClick={async () => {
-                try {
-                  const pos = await getCurrentPosition();
-                  await saveLocation({
-                    latitude: pos.latitude,
-                    longitude: pos.longitude
-                  });
-                  // Refresh weather data
-                  if (pos.latitude !== undefined && pos.longitude !== undefined) {
-                    const session = await getUserSession();
-                    const token = session?.access_token;
-                    if (token) {
-                      fetchWeatherData({ lat: pos.latitude, lon: pos.longitude, token });
-                    } else {
-                      setError('No session token');
-                    }
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={locLoading}
+            onClick={async () => {
+              try {
+                const pos = await getCurrentPosition();
+                await saveLocation({
+                  latitude: pos.latitude,
+                  longitude: pos.longitude,
+                });
+                if (pos.latitude !== undefined && pos.longitude !== undefined) {
+                  const session = await getUserSession();
+                  const token = session?.access_token;
+                  if (token) {
+                    fetchWeatherData({ lat: pos.latitude, lon: pos.longitude, token });
+                  } else {
+                    setError('No session token');
                   }
-                } catch (err) {
-                  // Error is handled by the hook's error state
                 }
-              }}
-            >
-              Use my location
-            </button>
-          </div>
+              } catch (err) {
+                // Error is handled by the hook's error state
+              }
+            }}
+          >
+            {locLoading ? 'Finding your location…' : 'Use my location'}
+          </button>
 
-          {/* Search box would go here - for now we'll show a placeholder */}
-          <div style={{ margin: '1rem 0', padding: '1rem', backgroundColor: 'var(--color-background)', borderRadius: '4px' }}>
-            <input
-              type="text"
-              placeholder="Search for your village/town..."
-              style={{
-                width: '100%',
-                padding: '0.5rem',
-                border: '1px solid var(--color-border)',
-                borderRadius: '4px'
-              }}
-            />
-            <button
-              className="btn-text"
-              style={{ marginTop: '0.5rem' }}
-              onClick={() => {
-                // TODO: Implement search functionality
-                alert('Search functionality coming soon!');
-              }}
-            >
-              Search
-            </button>
-          </div>
+          {locError && (
+            <p className="error-text wx-setup-error" role="alert">
+              {String(locError)}
+            </p>
+          )}
 
-          <p className="error-text" style={{ textAlign: 'center', color: 'var(--color-error)' }}>
-            {locError}
-          </p>
-
-          <div style={{ marginTop: '1rem', fontSize: '0.9rem', color: 'var(--color-ink-soft)' }}>
-            <em>Location data is stored privately in your profile and never shared.</em>
-          </div>
+          <p className="wx-setup-note">Your location is stored privately in your profile and never shared.</p>
         </div>
-      </div>
+      </Shell>
     );
   }
 
-  // Show weather data when location is available
+  // ----- Data prepared for display -----
+  const current = weatherData?.current;
+  const forecast = weatherData?.forecast ?? [];
+  const sprayWindows = weatherData?.best_spray_window ?? [];
+  const hasData = weatherData && !weatherData.error;
+
+  // Shared scale so temperature bars are comparable across days
+  const allTemps = forecast
+    .flatMap((d) => [d.min_temp, d.max_temp])
+    .filter(isNum)
+    .map(Number);
+  const tempMin = allTemps.length ? Math.min(...allTemps) : 0;
+  const tempMax = allTemps.length ? Math.max(...allTemps) : 0;
+  const tempSpan = tempMax - tempMin || 1;
+
+  const hasExtraDetails = forecast.some((d) => isNum(d.uv_index) || isNum(d.et0));
+  const placeName = profile ? getPlaceLabel(profile) : getDisplayName(location);
+
   return (
-    <div className="centered-container">
-      <div className="dashboard-header">
-        <h1>Weather Advisory for {getPlaceLabel(profile)}</h1>
-        <button className="btn-text" onClick={handleRefresh}>
-          Refresh Data
+    <Shell>
+      {/* Header */}
+      <div className="wx-header">
+        <div>
+          <h1>Weather advisory</h1>
+          <p className="wx-place">
+            <MapPin size={15} aria-hidden="true" />
+            <span>{placeName}</span>
+          </p>
+        </div>
+        <button
+          type="button"
+          className={`wx-refresh${loading ? ' is-loading' : ''}`}
+          onClick={handleRefresh}
+          disabled={loading}
+        >
+          <RefreshCw size={15} aria-hidden="true" />
+          {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
 
-      {weatherData?.error && (
-        <div className="dashboard-tile" style={{ borderLeftColor: 'var(--color-clay)' }}>
-          <h2>Error</h2>
-          <p className="error-text">{weatherData.error}</p>
+      {isCachedNotice && (
+        <div className="wx-notice" role="status">
+          <Info size={16} aria-hidden="true" />
+          <span>{error}. Couldn’t reach the server just now.</span>
         </div>
       )}
 
-      {! (weatherData?.error) && weatherData?.current && (
+      {/* Service-reported error */}
+      {weatherData?.error && (
+        <div className="wx-card wx-message" style={{ '--card-color': 'var(--color-clay)' }}>
+          <CloudOff size={28} aria-hidden="true" />
+          <h2>Something went wrong</h2>
+          <p>{weatherData.error}</p>
+        </div>
+      )}
+
+      {hasData && (
         <>
-          {weatherData?.best_spray_window && weatherData?.best_spray_window?.length > 0 && (
-            <div className="dashboard-tile" style={{ borderLeftColor: 'var(--color-success)' }}>
-              <h2>Advisory Summary</h2>
-              <p><strong>Best Spray Window:</strong> {weatherData?.best_spray_window?.slice(0, 5).join(' • ')}</p>
-              {weatherData?.best_spray_window?.length > 5 && <p><em>+ {weatherData?.best_spray_window?.length - 5} more ranges</em></p>}
-            </div>
-          )}
-
-          <div className="dashboard-tile" style={{ borderLeftColor: 'var(--color-sky)' }}>
-            <h2>Current Conditions</h2>
-            {weatherData?.current?.temperature != null && (
-              <p>Temperature: {weatherData?.current?.temperature}°C</p>
-            )}
-            {weatherData?.current?.humidity != null && (
-              <p>Humidity: {weatherData?.current?.humidity}%</p>
-            )}
-            {weatherData?.current?.condition && (
-              <p>Condition: {weatherData?.current?.condition}</p>
-            )}
-          </div>
-
-          {(weatherData?.forecast ?? []).length > 0 && (
-            <div className="dashboard-tile" style={{ borderLeftColor: 'var(--color-primary)' }}>
-              <h2>Forecast ({(weatherData?.forecast ?? []).length} days)</h2>
-              {(weatherData?.forecast ?? []).map((day, index) => (
-                <div key={index} style={{
-                  marginBottom: '0.75rem',
-                  paddingBottom: '0.5rem',
-                  borderBottom: index < (weatherData?.forecast ?? []).length - 1 ? '1px solid var(--color-line)' : 'none'
-                }}>
-                  <strong>{formatDate(day.date) || `Day ${index + 1}`}:</strong>
-                  {day.max_temp != null && day.min_temp != null && (
-                    <>
-                      {day.max_temp}°/{day.min_temp}°C
-                      {day.description && (
-                        <>
-                          <br />
-                          <small>{day.description}</small>
-                        </>
-                      )}
-                    </>
-                  )}
-                  {day.max_temp != null && day.min_temp == null && (
-                    <>
-                      {day.max_temp}°C
-                      {day.description && (
-                        <>
-                          <br />
-                          <small>{day.description}</small>
-                        </>
-                      )}
-                    </>
-                  )}
-                  {day.max_temp == null && day.min_temp != null && (
-                    <>
-                      {day.min_temp}°C
-                      {day.description && (
-                        <>
-                          <br />
-                          <small>{day.description}</small>
-                        </>
-                      )}
-                    </>
-                  )}
-                  {/* Additional forecast fields */}
-                  {day.rain_probability !== null && day.rain_mm !== null && (
-                    <p style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                      💧 Rain: {Math.round(day.rain_probability || 0)}% ({day.rain_mm || 0} mm)
-                    </p>
-                  )}
-                  {day.wind_max !== null && (
-                    <p style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                      💨 Wind: {Math.round(day.wind_max || 0)} km/h max
-                    </p>
-                  )}
-                  {day.et0 !== null && (
-                    <p style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                      💧 ET0: {(day.et0 || 0).toFixed(1)} mm/day
-                    </p>
-                  )}
-                  {day.uv_index !== null && (
-                    <p style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
-                      ☀️ UV Index: {Math.round(day.uv_index || 0)}
-                    </p>
-                  )}
+          {/* Now + advisory */}
+          <div className="wx-top">
+            {current && (
+              <section className="wx-card" style={{ '--card-color': 'var(--color-sky)', '--i': 0 }}>
+                <h2 className="wx-card-title">Right now</h2>
+                <div className="wx-now">
+                  <span className="wx-now-temp">
+                    {isNum(current.temperature) ? `${Math.round(current.temperature)}°C` : '—'}
+                  </span>
+                  <div className="wx-now-meta">
+                    {current.condition && <span className="wx-now-cond">{current.condition}</span>}
+                    {isNum(current.humidity) && (
+                      <span className="wx-stat">
+                        <Droplets size={15} aria-hidden="true" />
+                        {Math.round(current.humidity)}% humidity
+                      </span>
+                    )}
+                  </div>
                 </div>
-              ))}
-            </div>
+              </section>
+            )}
+
+            <section className="wx-card" style={{ '--card-color': 'var(--color-accent)', '--i': 1 }}>
+              <h2 className="wx-card-title">
+                <Sprout size={18} aria-hidden="true" />
+                Farming advisory
+              </h2>
+              <p className="wx-advisory">{weatherData?.advisory_tip || 'No specific advisory available'}</p>
+
+              {sprayWindows.length > 0 && (
+                <div className="wx-spray">
+                  <span className="wx-spray-label">
+                    <Clock size={14} aria-hidden="true" />
+                    Best time to spray
+                  </span>
+                  <div className="wx-chips">
+                    {sprayWindows.slice(0, 5).map((w, i) => (
+                      <span className="wx-chip" key={i}>{w}</span>
+                    ))}
+                    {sprayWindows.length > 5 && (
+                      <span className="wx-chip wx-chip-more">+{sprayWindows.length - 5} more</span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Forecast table */}
+          {forecast.length > 0 && (
+            <section className="wx-card wx-forecast" style={{ '--card-color': 'var(--color-primary)', '--i': 2 }}>
+              <h2 className="wx-card-title">{forecast.length}-day forecast</h2>
+
+              <div className="wx-table-wrap">
+                <table className="wx-table">
+                  <caption className="wx-sr">
+                    Daily forecast with temperature range, chance of rain and wind
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Day</th>
+                      <th scope="col">Temperature</th>
+                      <th scope="col">Rain</th>
+                      <th scope="col" className="wx-col-wind">Wind</th>
+                      {showDetails && (
+                        <>
+                          <th scope="col">UV index</th>
+                          <th scope="col">Evaporation (ET0)</th>
+                        </>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {forecast.map((day, index) => {
+                      const lo = isNum(day.min_temp) ? Number(day.min_temp) : isNum(day.max_temp) ? Number(day.max_temp) : null;
+                      const hi = isNum(day.max_temp) ? Number(day.max_temp) : lo;
+                      const hasBar = lo !== null && hi !== null;
+                      const barWidth = hasBar ? Math.max(((hi - lo) / tempSpan) * 100, 8) : 0;
+                      const barLeft = hasBar ? Math.min(((lo - tempMin) / tempSpan) * 100, 100 - barWidth) : 0;
+
+                      const prob = isNum(day.rain_probability) ? Math.min(Math.max(Number(day.rain_probability), 0), 100) : null;
+                      const mm = isNum(day.rain_mm) ? Math.round(Number(day.rain_mm) * 10) / 10 : null;
+
+                      return (
+                        <tr key={index} style={{ '--r': index }}>
+                          <th scope="row" className="wx-day">
+                            <strong>{formatDate(day.date) || `Day ${index + 1}`}</strong>
+                            {day.description && <small>{day.description}</small>}
+                          </th>
+
+                          <td>
+                            {hasBar ? (
+                              <div className="wx-temp">
+                                <span className="wx-temp-min">{isNum(day.min_temp) ? `${Math.round(day.min_temp)}°` : ''}</span>
+                                <span className="wx-range" aria-hidden="true">
+                                  <span className="wx-range-bar" style={{ left: `${barLeft}%`, width: `${barWidth}%` }} />
+                                </span>
+                                <span className="wx-temp-max">{isNum(day.max_temp) ? `${Math.round(day.max_temp)}°` : ''}</span>
+                              </div>
+                            ) : (
+                              <span className="wx-empty">—</span>
+                            )}
+                          </td>
+
+                          <td>
+                            {prob !== null || mm !== null ? (
+                              <div className="wx-rain">
+                                {prob !== null && (
+                                  <span className="wx-meter" aria-hidden="true">
+                                    <span className="wx-meter-fill" style={{ width: `${prob}%` }} />
+                                  </span>
+                                )}
+                                <span className="wx-rain-text">
+                                  {prob !== null && <strong>{Math.round(prob)}%</strong>}
+                                  {mm !== null && <span>{mm} mm</span>}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="wx-empty">—</span>
+                            )}
+                          </td>
+
+                          <td className="wx-col-wind">
+                            {isNum(day.wind_max) ? `${Math.round(day.wind_max)} km/h` : <span className="wx-empty">—</span>}
+                          </td>
+
+                          {showDetails && (
+                            <>
+                              <td>{isNum(day.uv_index) ? Math.round(day.uv_index) : <span className="wx-empty">—</span>}</td>
+                              <td>{isNum(day.et0) ? `${Number(day.et0).toFixed(1)} mm/day` : <span className="wx-empty">—</span>}</td>
+                            </>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {hasExtraDetails && (
+                <button
+                  type="button"
+                  className={`wx-toggle${showDetails ? ' is-open' : ''}`}
+                  aria-expanded={showDetails}
+                  onClick={() => setShowDetails((s) => !s)}
+                >
+                  {showDetails ? 'Hide extra details' : 'Show UV and evaporation'}
+                  <ChevronDown size={16} aria-hidden="true" />
+                </button>
+              )}
+            </section>
           )}
 
-          <div className="dashboard-tile" style={{ borderLeftColor: 'var(--color-accent)' }}>
-            <h2>Farming Advisory</h2>
-            <p>{weatherData?.advisory_tip || 'No specific advisory available'}</p>
-          </div>
+          {weatherData?.source && (
+            <p className="wx-source">
+              Source: {SOURCE_LABELS[weatherData.source] || 'Global Weather API'}
+            </p>
+          )}
         </>
       )}
-
-      {/* Show cache status when using cached data due to request failure */}
-      {error && error.includes('Using cached data') && (
-        <p style={{ textAlign: 'right', fontSize: '0.75rem', color: 'var(--color-ink-soft)' }}>
-          {error}
-        </p>
-      )}
-      {/* Show data source for debugging */}
-      {weatherData?.source && error && !error.includes('Using cached data') && (
-        <p style={{ textAlign: 'right', fontSize: '0.75rem', color: 'var(--color-ink-soft)' }}>
-          Data source: {weatherData.source === 'indian_api_imd' ? 'Indian Meteorological Department' : weatherData.source === 'open_meteo' ? 'Open-Meteo' : 'Global Weather API'}
-        </p>
-      )}
-    </div>
+    </Shell>
   );
 }

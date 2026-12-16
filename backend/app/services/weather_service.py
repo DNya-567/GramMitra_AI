@@ -672,3 +672,19 @@ def get_weather_condition_description(weather_code: int) -> str:
     }
 
     return weather_codes.get(weather_code, "Unknown weather condition")
+
+async def get_crop_inputs(region=None, lat=None, lon=None) -> dict:
+    """Turn the 7-day forecast into the 3 values the crop model needs."""
+    data = await get_advisory(region=region, lat=lat, lon=lon)
+    if "error" in data:
+        return data
+    days = data.get("forecast", [])
+    temps = [(d["max_temp"] + d["min_temp"]) / 2 for d in days
+             if d["max_temp"] is not None and d["min_temp"] is not None]
+    rain_7d = sum(d["rain_mm"] or 0 for d in days)
+    return {
+        "place": data.get("place_name") or data.get("region"),
+        "temperature": round(sum(temps) / len(temps), 1) if temps else data["current"]["temperature"],
+        "humidity": data["current"]["humidity"],
+        "rainfall": round(min(max(rain_7d * 30 / 7, 5), 300), 1),  # monthly estimate, 5-300 mm
+    }

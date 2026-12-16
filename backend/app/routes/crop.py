@@ -1,12 +1,20 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, model_validator
 import math
-
+from fastapi import HTTPException
+from app.services import weather_service
 from app.auth.dependencies import require_auth
 from app.services.crop_service import recommend_crop
 
 router = APIRouter()
 
+@router.get("/weather-inputs")
+async def weather_inputs(region: str | None = None, lat: float | None = None,
+                         lon: float | None = None, user: dict = Depends(require_auth)):
+    result = await weather_service.get_crop_inputs(region, lat, lon)
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
 
 class CropRequest(BaseModel):
     nitrogen: float = Field(..., ge=0, le=150)

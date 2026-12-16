@@ -102,8 +102,46 @@ export default function CropRecommend() {
     return Object.values(fieldErrors).every(err => err === "");
   };
 
+    const [place, setPlace] = useState("");
+    const [wMsg, setWMsg] = useState("");
+
+    async function fillFromWeather() {
+      if (!place.trim()) {
+        setWMsg("Enter a village or city first.");
+        return;
+      }
+      setWMsg("Fetching weather...");
+      try {
+        const r = await apiFetch(`/crop/weather-inputs?region=${encodeURIComponent(place.trim())}`);
+        setForm(prev => ({
+          ...prev,
+          temperature: r.temperature ?? "",
+          humidity: r.humidity ?? "",
+          rainfall_mm: r.rainfall ?? "",
+        }));
+        setFieldErrors(prev => ({ ...prev, temperature: "", humidity: "", rainfall_mm: "" }));
+        setWMsg(`Filled from live weather for ${r.place}. You can still edit the values.`);
+      } catch (e) {
+        setWMsg("Could not get weather. Enter the values manually.");
+      }
+    }
+
   return (
-    <div className="centered-container">
+      <div className="centered-container">
+      <div className="field">
+        <label>Location (optional)</label>
+        <input
+          type="text"
+          value={place}
+          onChange={(e) => setPlace(e.target.value)}
+          placeholder="Village or city, for example Pune"
+        />
+        <button type="button" className="btn-text" onClick={fillFromWeather}>
+          Use live weather
+        </button>
+        {wMsg && <p>{wMsg}</p>}
+      </div>
+
       <button className="btn-text back-link" onClick={() => navigate("/dashboard")}>
         Back to Dashboard
       </button>
